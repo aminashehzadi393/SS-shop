@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shop Profit Calculator with Password Lock</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#b1c5e4;padding:20px}
+  h1{text-align:center;color:#0f62fe}
+  .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+  .calculator, .sheet{background:#cabfbf;padding:20px;border-radius:10px;box-shadow:0 4px 15px rgba(0,0,0,0.05);margin-bottom:20px}
+  input{padding:6px;border:1px solid #ccc;border-radius:4px;width:100%;box-sizing:border-box}
+  button{padding:8px 14px;border:none;border-radius:6px;background:#0f62fe;color:#fff;cursor:pointer;font-weight:600}
+  button.secondary{background:#fff;color:#0f62fe;border:1px solid #0f62fe}
+  table{width:100%;border-collapse:collapse;margin-top:15px}
+  th,td{border:1px solid #ccc;padding:8px;text-align:center}
+  th{background:#0f62fe;color:#fff}
+  .total-profit{font-weight:bold;color:#16a34a}
+  .grand-total{margin-top:10px;font-weight:bold;color:#0f62fe;text-align:right}
+  .delete-btn{background:#ff4d4f;color:#fff;padding:4px 8px;border-radius:4px;cursor:pointer;font-weight:600}
+  .pw-controls{display:flex;gap:8px;align-items:center}
+  .status{font-size:13px;color:#374151}
+  .locked{color:#b91c1c;font-weight:700}
+  .unlocked{color:#16a34a;font-weight:700}
+  .note{font-size:12px;color:#6b7280;margin-top:6px}
+</style>
+</head>
+<body>
+
+<h1> SS Mobile Shop</h1>
+
+<div class="topbar">
+  <div class="status">Status: <span id="lockStatus" class="unlocked">Unlocked</span></div>
+  <div class="pw-controls">
+    <input id="pwInput" type="password" placeholder="Set / Enter password" style="width:220px">
+    <button id="setPwBtn" class="secondary">Set Password</button>
+    <button id="toggleLockBtn">Lock</button>
+    <button id="removePwBtn" style="background:#f97316;color:#fff;border-radius:6px;">Remove Password</button>
+  </div>
+</div>
+
+<div class="calculator">
+  <h2> Product Calculator</h2>
+  <label>Product Name</label>
+  <input id="pName" type="text" placeholder="Product Name">
+  <label>Qty</label>
+  <input id="pQty" type="number" min="0" placeholder="Quantity">
+  <label>Buy/unit</label>
+  <input id="pBuy" type="number" min="0" step="0.01" placeholder="Purchase Price">
+  <label>Sale/unit</label>
+  <input id="pSell" type="number" min="0" step="0.01" placeholder="Sale Price">
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button id="addProductBtn">Add to Sheet</button>
+    <button id="clearCalculatorBtn" class="secondary">Clear</button>
+  </div>
+  <p class="total-profit">Profit for this product: <span id="singleProfit">0.00</span></p>
+  <p class="note">Note: Password lock works in your browser only (client-side). It prevents accidental edits unless unlocked.</p>
+</div>
+
+<div class="sheet">
+  <h2> Products Sheet</h2>
+  <table id="productsTable">
+    <thead>
+      <tr>
+        <th>Product Name</th>
+        <th>Qty</th>
+        <th>Buy/unit</th>
+        <th>Sale/unit</th>
+        <th>Total Profit</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody">
+      <tr>
+        <td><input type="text" placeholder="Product Name"></td>
+        <td><input type="number" min="0" placeholder="Qty"></td>
+        <td><input type="number" min="0" step="0.01" placeholder="Buy/unit"></td>
+        <td><input type="number" min="0" step="0.01" placeholder="Sale/unit"></td>
+        <td class="total-profit">0.00</td>
+        <td><button class="delete-btn">Delete</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="grand-total">Grand Total Profit: <span id="grandTotal">0.00</span></p>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button id="exportBtn" class="secondary">Export CSV</button>
+    <button id="resetBtn" style="background:#ef4444;color:#fff;border-radius:6px;">Reset All</button>
+  </div>
+</div>
+
+<script>
+// Elements
+const pwInput = document.getElementById('pwInput');
+const setPwBtn = document.getElementById('setPwBtn');
+const toggleLockBtn = document.getElementById('toggleLockBtn');
+const removePwBtn = document.getElementById('removePwBtn');
+const lockStatus = document.getElementById('lockStatus');
+
+const pName = document.getElementById('pName');
+const pQty = document.getElementById('pQty');
+const pBuy = document.getElementById('pBuy');
+const pSell = document.getElementById('pSell');
+const addProductBtn = document.getElementById('addProductBtn');
+const clearCalculatorBtn = document.getElementById('clearCalculatorBtn');
+const singleProfitEl = document.getElementById('singleProfit');
+const tableBody = document.getElementById('tableBody');
+const grandTotalEl = document.getElementById('grandTotal');
+const exportBtn = document.getElementById('exportBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+// Storage keys (client-side only)
+const PW_KEY = 'shop_pw_plain'; // storing plain text for simplicity (note: not secure)
+const LOCK_KEY = 'shop_locked';
+
+function fmt(n){ return Number(n).toFixed(2); }
+
+function isLocked(){ return sessionStorage.getItem(LOCK_KEY) === '1'; }
+
+function setPassword(pw){
+  if(!pw) return alert('Password cannot be empty');
+  sessionStorage.setItem(PW_KEY, pw);
+  alert('Password has been set in this browser session.');
+  pwInput.value = '';
+}
+
+function enableLock(){
+  const pw = sessionStorage.getItem(PW_KEY);
+  if(!pw){
+    alert('No password set. Please set a password first.');
+    return;
+  }
+  sessionStorage.setItem(LOCK_KEY, '1');
+  lockUI();
+}
+
+function disableLockWithPrompt(){
+  const pw = sessionStorage.getItem(PW_KEY);
+  if(!pw){ alert('No password set.'); return; }
+  const attempt = prompt('Enter password to unlock:');
+  if(attempt === null) return; // cancelled
+  if(attempt === pw){
+    sessionStorage.removeItem(LOCK_KEY);
+    unlockUI();
+    alert('Unlocked');
+  } else {
+    alert('Incorrect password');
+  }
+}
+
+function removePassword(){
+  const pw = sessionStorage.getItem(PW_KEY);
+  if(!pw){ alert('No password set.'); return; }
+  const attempt = prompt('Enter current password to remove it:');
+  if(attempt === null) return;
+  if(attempt === pw){
+    sessionStorage.removeItem(PW_KEY);
+    sessionStorage.removeItem(LOCK_KEY);
+    unlockUI();
+    alert('Password removed. Lock disabled.');
+  } else {
+    alert('Incorrect password');
+  }
+}
+
+function lockUI(){
+  // visually show
+  lockStatus.textContent = 'Locked';
+  lockStatus.classList.remove('unlocked');
+  lockStatus.classList.add('locked');
+  // disable calculator inputs and buttons
+  [pName,pQty,pBuy,pSell,addProductBtn,clearCalculatorBtn,exportBtn,resetBtn].forEach(el=>el.disabled=true);
+  // disable all table inputs and delete buttons
+  tableBody.querySelectorAll('input').forEach(i=>i.disabled=true);
+  tableBody.querySelectorAll('.delete-btn').forEach(b=>b.disabled=true);
+  toggleLockBtn.textContent = 'Unlock';
+}
+
+function unlockUI(){
+  lockStatus.textContent = 'Unlocked';
+  lockStatus.classList.remove('locked');
+  lockStatus.classList.add('unlocked');
+  [pName,pQty,pBuy,pSell,addProductBtn,clearCalculatorBtn,exportBtn,resetBtn].forEach(el=>el.disabled=false);
+  tableBody.querySelectorAll('input').forEach(i=>i.disabled=false);
+  tableBody.querySelectorAll('.delete-btn').forEach(b=>b.disabled=false);
+  toggleLockBtn.textContent = 'Lock';
+}
+
+// Calculate functions
+function calculateSingleProfit(){
+  const qty = parseFloat(pQty.value) || 0;
+  const buy = parseFloat(pBuy.value) || 0;
+  const sell = parseFloat(pSell.value) || 0;
+  const profit = (sell - buy) * qty;
+  singleProfitEl.textContent = fmt(profit);
+  return profit;
+}
+
+function calculateRowProfit(row){
+  const qty = parseFloat(row.cells[1].querySelector('input').value) || 0;
+  const buy = parseFloat(row.cells[2].querySelector('input').value) || 0;
+  const sell = parseFloat(row.cells[3].querySelector('input').value) || 0;
+  const profit = (sell - buy) * qty;
+  row.cells[4].textContent = fmt(profit);
+  calculateGrandTotal();
+}
+
+function calculateGrandTotal(){
+  let total = 0;
+  tableBody.querySelectorAll('tr').forEach(row => {
+    total += parseFloat(row.cells[4].textContent) || 0;
+  });
+  grandTotalEl.textContent = fmt(total);
+}
+
+// Row management
+function addRow(product){
+  if(isLocked()){ alert('Sheet is locked. Unlock to add rows.'); return; }
+  const row = tableBody.insertRow();
+  row.innerHTML = `
+    <td><input type="text" value="${product.name}"></td>
+    <td><input type="number" min="0" value="${product.qty}"></td>
+    <td><input type="number" min="0" step="0.01" value="${fmt(product.buy)}"></td>
+    <td><input type="number" min="0" step="0.01" value="${fmt(product.sell)}"></td>
+    <td class="total-profit">${fmt(product.profit)}</td>
+    <td><button class="delete-btn">Delete</button></td>
+  `;
+  attachRowEvents(row);
+  calculateGrandTotal();
+}
+
+function attachRowEvents(row){
+  row.querySelectorAll('input').forEach(input => {
+    input.addEventListener('input', ()=>calculateRowProfit(row));
+    input.addEventListener('keydown', e => {
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        calculateRowProfit(row);
+        // if last row, add blank row
+        if(row.rowIndex === tableBody.rows.length){
+          const newRow = tableBody.insertRow();
+          newRow.innerHTML = `
+            <td><input type="text" placeholder="Product Name"></td>
+            <td><input type="number" min="0" placeholder="Qty"></td>
+            <td><input type="number" min="0" step="0.01" placeholder="Buy/unit"></td>
+            <td><input type="number" min="0" step="0.01" placeholder="Sale/unit"></td>
+            <td class="total-profit">0.00</td>
+            <td><button class="delete-btn">Delete</button></td>
+          `;
+          attachRowEvents(newRow);
+          // If locked, immediately disable inputs
+          if(isLocked()) newRow.querySelectorAll('input').forEach(i=>i.disabled=true);
+          newRow.cells[0].querySelector('input').focus();
+        } else {
+          row.nextElementSibling.cells[0].querySelector('input').focus();
+        }
+      }
+    });
+  });
+
+  const deleteBtn = row.querySelector('.delete-btn');
+  deleteBtn.addEventListener('click', ()=>{
+    if(isLocked()){ alert('Sheet is locked. Unlock to delete rows.'); return; }
+    row.remove();
+    calculateGrandTotal();
+    // ensure at least one blank row remains
+    if(tableBody.rows.length === 0){
+      const r = tableBody.insertRow();
+      r.innerHTML = `
+        <td><input type="text" placeholder="Product Name"></td>
+        <td><input type="number" min="0" placeholder="Qty"></td>
+        <td><input type="number" min="0" step="0.01" placeholder="Buy/unit"></td>
+        <td><input type="number" min="0" step="0.01" placeholder="Sale/unit"></td>
+        <td class="total-profit">0.00</td>
+        <td><button class="delete-btn">Delete</button></td>
+      `;
+      attachRowEvents(r);
+      if(isLocked()) r.querySelectorAll('input').forEach(i=>i.disabled=true);
+    }
+  });
+
+  // disable delete button when locked
+  if(isLocked()) deleteBtn.disabled = true;
+}
+
+// Initialize first row
+attachRowEvents(tableBody.rows[0]);
+
+// Calculator interactions
+[pQty, pBuy, pSell].forEach(input=>input.addEventListener('input', calculateSingleProfit));
+
+addProductBtn.addEventListener('click', ()=>{
+  if(isLocked()){ alert('Sheet is locked. Unlock to add products.'); return; }
+  const name = pName.value.trim() || 'Unnamed';
+  const qty = parseFloat(pQty.value) || 0;
+  const buy = parseFloat(pBuy.value) || 0;
+  const sell = parseFloat(pSell.value) || 0;
+  const profit = (sell - buy) * qty;
+  if(qty > 0){
+    addRow({name, qty, buy, sell, profit});
+    pName.value = ''; pQty.value = ''; pBuy.value = ''; pSell.value = '';
+    singleProfitEl.textContent = '0.00';
+    pName.focus();
+  } else {
+    alert('Please enter a valid quantity');
+  }
+});
+
+clearCalculatorBtn.addEventListener('click', ()=>{ pName.value=''; pQty.value=''; pBuy.value=''; pSell.value=''; singleProfitEl.textContent='0.00'; });
+
+// Export CSV
+exportBtn.addEventListener('click', ()=>{
+  if(isLocked()){ alert('Sheet is locked. Unlock to export.'); return; }
+  const rows = [['Product Name','Qty','Buy/unit','Sale/unit','Total Profit']];
+  tableBody.querySelectorAll('tr').forEach(row=>{
+    const data = [];
+    for(let i=0;i<5;i++){
+      const cell = row.cells[i];
+      const input = cell.querySelector('input');
+      data.push(input? input.value : cell.textContent.trim());
+    }
+    rows.push(data);
+  });
+  const csv = rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv],{type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'products_sheet.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
+
+// Reset
+resetBtn.addEventListener('click', ()=>{
+  if(isLocked()){ alert('Sheet is locked. Unlock to reset.'); return; }
+  if(confirm('Reset and remove all products?')){
+    tableBody.innerHTML = '';
+    const r = tableBody.insertRow();
+    r.innerHTML = `
+      <td><input type="text" placeholder="Product Name"></td>
+      <td><input type="number" min="0" placeholder="Qty"></td>
+      <td><input type="number" min="0" step="0.01" placeholder="Buy/unit"></td>
+      <td><input type="number" min="0" step="0.01" placeholder="Sale/unit"></td>
+      <td class="total-profit">0.00</td>
+      <td><button class="delete-btn">Delete</button></td>
+    `;
+    attachRowEvents(r);
+    calculateGrandTotal();
+  }
+});
+
+// Password UI handlers
+setPwBtn.addEventListener('click', ()=>{
+  const v = pwInput.value;
+  if(!v){ alert('Enter a password to set'); return; }
+  setPassword(v);
+});
+
+toggleLockBtn.addEventListener('click', ()=>{
+  if(isLocked()){
+    disableLockWithPrompt();
+  } else {
+    enableLock();
+  }
+});
+
+removePwBtn.addEventListener('click', ()=>{ removePassword(); });
+
+// On load - apply lock state if any
+window.addEventListener('load', ()=>{
+  if(isLocked()) lockUI(); else unlockUI();
+});
+
+</script>
+
+</body>
+</html>
